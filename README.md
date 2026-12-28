@@ -16,7 +16,7 @@ Educational assistive-technology prototype that distinguishes movement assessmen
 Assessment and timed motion are separate firmware paths. Session data and actuator state are exposed through the local browser interface.
 
 ```mermaid
-flowchart LR
+flowchart TD
     A["Five bend sensors"]:::input
     B["updateSensors()"]:::logic
     C["Assessment session"]:::logic
