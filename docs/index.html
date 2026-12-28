@@ -1,0 +1,366 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hand Motion System</title>
+<style>
+:root {
+  --bg:#f4f6f8; --card:#fff; --text:#17212b; --muted:#687582;
+  --line:#e3e8ed; --green:#168653; --red:#c43d3d; --blue:#2463a6;
+  --soft:#eef3f7;
+}
+* { box-sizing:border-box; }
+body {
+  margin:0; background:var(--bg); color:var(--text);
+  font-family:Arial,Helvetica,sans-serif;
+}
+header {
+  background:#fff; border-bottom:1px solid var(--line);
+  padding:18px max(16px,calc((100% - 1100px)/2));
+}
+header h1 { margin:0 0 5px; font-size:21px; }
+header p { margin:0; color:var(--muted); font-size:13px; }
+main { max-width:1100px; margin:22px auto; padding:0 14px 35px; }
+.card {
+  background:var(--card); border:1px solid var(--line);
+  border-radius:13px; padding:17px; margin-bottom:15px;
+}
+h2 { margin:0 0 14px; font-size:17px; }
+h3 { margin:0 0 10px; font-size:14px; }
+.modebar { display:flex; gap:9px; flex-wrap:wrap; }
+button {
+  border:0; border-radius:8px; padding:11px 15px;
+  font-weight:600; cursor:pointer; background:var(--soft); color:var(--text);
+}
+button.primary { background:var(--blue); color:#fff; }
+button.green { background:var(--green); color:#fff; }
+button.danger { background:var(--red); color:#fff; }
+button:disabled { opacity:.45; cursor:not-allowed; }
+.statusline { display:flex; gap:9px; align-items:center; flex-wrap:wrap; }
+.dot { width:9px; height:9px; border-radius:50%; display:inline-block; background:#9aa5af; }
+.dot.on { background:var(--green); }
+.muted { color:var(--muted); font-size:13px; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(155px,1fr)); gap:10px; }
+.finger {
+  border:1px solid var(--line); border-radius:10px; padding:13px;
+}
+.finger .name { font-weight:700; margin-bottom:8px; }
+.state { font-size:13px; font-weight:700; }
+.bent { color:#b36a12; }
+.extended { color:var(--green); }
+.raw { color:var(--muted); font-size:12px; margin-top:5px; }
+.count { font-size:23px; font-weight:700; margin-top:8px; }
+.controls {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr));
+  gap:12px; margin:12px 0;
+}
+label { display:block; color:var(--muted); font-size:12px; margin-bottom:5px; }
+input {
+  width:100%; border:1px solid var(--line); border-radius:7px;
+  padding:10px; font-size:14px; background:#fff; color:var(--text);
+}
+.actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+.metric { background:var(--soft); padding:12px; border-radius:9px; }
+.metric strong { display:block; font-size:22px; margin-top:4px; }
+.tablewrap { overflow-x:auto; }
+table { width:100%; border-collapse:collapse; min-width:690px; font-size:13px; }
+th,td { text-align:left; padding:11px 9px; border-bottom:1px solid var(--line); white-space:nowrap; }
+th { color:var(--muted); font-weight:600; background:#fafbfc; }
+tr[data-id] { cursor:pointer; }
+tr[data-id]:hover { background:#f7f9fb; }
+.hidden { display:none; }
+.notice { font-size:13px; color:var(--muted); line-height:1.5; }
+.pill { display:inline-block; padding:4px 8px; border-radius:20px; background:var(--soft); font-size:12px; }
+@media(max-width:600px) {
+  header h1 { font-size:18px; }
+  main { margin-top:13px; }
+  .card { padding:14px; }
+}
+</style>
+</head>
+<body><div style="position:sticky;top:0;z-index:9999;background:#111827;color:#fff;text-align:center;padding:12px;font:600 14px system-ui" role="status">SIMULATION ONLY — بيانات تجريبية محلية / no real sensors, network or actuator control</div>
+<header>
+  <h1>Hand Motion Monitoring System</h1>
+  <p>ESP32 local control panel · Assessment and demonstration therapy</p>
+</header>
+
+<main>
+  <section class="card">
+    <div class="statusline" style="justify-content:space-between">
+      <h2 style="margin:0">System Control</h2>
+      <span class="pill" id="connection">Connecting...</span>
+    </div>
+    <p class="muted">Select one operating mode. Assessment and therapy cannot run simultaneously.</p>
+    <div class="modebar">
+      <button id="modeAssessment" class="primary" onclick="selectMode('assessment')">Assessment Mode</button>
+      <button id="modeTherapy" onclick="selectMode('therapy')">Therapy Mode</button>
+      <button onclick="selectMode('idle')">Idle / Stop</button>
+    </div>
+    <p class="notice" id="modeText">Current mode: Idle</p>
+  </section>
+
+  <section class="card">
+    <h2>Finger Sensors</h2>
+    <div class="grid" id="fingerGrid"></div>
+    <p class="notice">Each finger is evaluated independently. A bend is counted only after a stable extended-to-bent transition. Returning to extended is required before the next bend can be counted.</p>
+  </section>
+
+  <section class="card" id="assessmentPanel">
+    <h2>Assessment Session</h2>
+    <div class="controls">
+      <div>
+        <label for="assessmentDuration">Test duration (seconds)</label>
+        <input id="assessmentDuration" type="number" min="1" max="3600" value="60">
+      </div>
+      <div class="metric">
+        <span class="muted">Time remaining</span>
+        <strong id="assessmentRemaining">--</strong>
+      </div>
+      <div class="metric">
+        <span class="muted">Fingers bent at least once</span>
+        <strong id="activeFingerCount">0 / 5</strong>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="green" id="startAssessment" onclick="startAssessment()">Start Test</button>
+      <button class="danger" id="stopAssessment" onclick="stopAssessment()" disabled>Stop & Save</button>
+    </div>
+    <p class="notice">When the test ends or Stop & Save is pressed, the five independent finger counters are stored as one session in ESP32 RAM.</p>
+  </section>
+
+  <section class="card hidden" id="therapyPanel">
+    <h2>Therapy Demonstration</h2>
+    <div class="controls">
+      <div><label for="therapyDuration">Session duration (seconds)</label><input id="therapyDuration" type="number" min="1" max="3600" value="60"></div>
+      <div><label for="openAngle">Open angle (degrees)</label><input id="openAngle" type="number" min="0" max="180" value="0"></div>
+      <div><label for="closedAngle">Closed angle (degrees)</label><input id="closedAngle" type="number" min="0" max="180" value="90"></div>
+      <div><label for="moveMs">Movement time (ms)</label><input id="moveMs" type="number" min="100" max="10000" value="500"></div>
+      <div><label for="holdMs">Hold at each position (ms)</label><input id="holdMs" type="number" min="0" max="30000" value="1000"></div>
+      <div class="metric"><span class="muted">Completed cycles</span><strong id="therapyCycles">0</strong></div>
+      <div class="metric"><span class="muted">Time remaining</span><strong id="therapyRemaining">--</strong></div>
+    </div>
+    <div class="actions">
+      <button class="green" id="startTherapy" onclick="startTherapy()">Start Demonstration</button>
+      <button class="danger" id="stopTherapy" onclick="stopTherapy()" disabled>Stop</button>
+    </div>
+    <p class="notice">This servo movement is a demonstration only. Do not connect the servo to a user's hand or apply force to fingers.</p>
+  </section>
+
+  <section class="card">
+    <div class="statusline" style="justify-content:space-between">
+      <h2 style="margin:0">Assessment History</h2>
+      <button onclick="loadHistory()">Refresh</button>
+    </div>
+    <p class="muted">The latest 10 completed or manually stopped assessment sessions are kept in RAM. They are cleared after ESP32 restart.</p>
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Session</th><th>Duration</th><th>Active fingers</th>
+            <th>Thumb</th><th>Index</th><th>Middle</th><th>Ring</th><th>Little</th>
+          </tr>
+        </thead>
+        <tbody id="historyBody">
+          <tr><td colspan="8">No sessions yet.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div id="sessionDetail" class="hidden" style="margin-top:16px">
+      <h3 id="detailTitle">Session details</h3>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Finger</th><th>Bend count</th><th>Final state</th></tr></thead>
+          <tbody id="detailBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const fingerOrder = ['thumb','index','middle','ring','little'];
+const fingerLabels = {
+  thumb:'Thumb', index:'Index', middle:'Middle', ring:'Ring', little:'Little'
+};
+
+let selectedMode = 'idle';
+let currentStatus = null;
+
+function el(id) { return document.getElementById(id); }
+
+const demoFingers=['thumb','index','middle','ring','little'];
+let demoMode='assessment',demoAssessment=false,demoTherapy=false,demoAssessmentSeconds=0,demoTherapySeconds=0,demoCycles=0,demoTicks=0,demoCounts=[0,0,0,0,0],demoSessions=[];
+let demoInitialDuration=0;
+function demoSession(){const s={sessionId:demoSessions.length?demoSessions.at(-1).sessionId+1:1,elapsedSeconds:Math.max(1,demoInitialDuration-demoAssessmentSeconds),activeFingerCount:demoCounts.filter(n=>n>0).length,fingers:Object.fromEntries(demoFingers.map((n,i)=>[n,{bends:demoCounts[i],finalBent:false}]))};demoSessions.push(s);if(demoSessions.length>10)demoSessions.shift();demoAssessment=false;demoAssessmentSeconds=0;}
+async function api(path){const u=new URL(path,'https://example.invalid');const route=u.pathname;const q=u.searchParams;if(route==='/api/history')return {sessions:structuredClone(demoSessions)};
+if(route==='/api/session'){const s=demoSessions.find(x=>x.sessionId===Number(q.get('id')));if(!s)throw new Error('No simulated session');return structuredClone(s);}
+if(route==='/api/mode'){const m=q.get('value');if(m!=='assessment'&&m!=='therapy')throw new Error('Invalid simulated mode');demoMode=m;}
+else if(route==='/api/assessment/start'){demoMode='assessment';demoTherapy=false;demoAssessment=true;demoCounts=[0,0,0,0,0];demoInitialDuration=Math.max(1,Math.min(3600,Number(q.get('duration'))||60));demoAssessmentSeconds=demoInitialDuration;}
+else if(route==='/api/assessment/stop'){if(demoAssessment)demoSession();}
+else if(route==='/api/therapy/start'){demoMode='therapy';demoAssessment=false;demoTherapy=true;demoTherapySeconds=Math.max(1,Math.min(3600,Number(q.get('duration'))||60));demoCycles=0;}
+else if(route==='/api/therapy/stop'){demoTherapy=false;demoTherapySeconds=0;}
+else if(route==='/api/status'){demoTicks++;if(demoTicks%2===0){if(demoAssessment){demoAssessmentSeconds=Math.max(0,demoAssessmentSeconds-1);demoCounts[demoTicks/2%5]++;if(!demoAssessmentSeconds)demoSession();}if(demoTherapy){demoTherapySeconds=Math.max(0,demoTherapySeconds-1);demoCycles++;if(!demoTherapySeconds)demoTherapy=false;}}}
+else throw new Error('Unknown simulation route');
+return {mode:demoMode,assessmentActive:demoAssessment,therapyActive:demoTherapy,assessmentRemainingSeconds:demoAssessmentSeconds,therapyRemainingSeconds:demoTherapySeconds,therapyCycles:demoCycles,fingers:Object.fromEntries(demoFingers.map((n,i)=>{const bent=demoAssessment&&(demoTicks+i)%4<2;return [n,{bent,raw:bent?3200:600,bendCount:demoCounts[i]}];}))};}
+
+
+async function command(path) {
+  try {
+    const result = await api(path);
+    await refreshAll();
+    return result;
+  } catch (error) {
+    alert(error.message);
+    throw error;
+  }
+}
+
+function setModeUI(mode) {
+  selectedMode = mode;
+  el('modeAssessment').className = mode === 'assessment' ? 'primary' : '';
+  el('modeTherapy').className = mode === 'therapy' ? 'primary' : '';
+  el('assessmentPanel').classList.toggle('hidden', mode === 'therapy');
+  el('therapyPanel').classList.toggle('hidden', mode !== 'therapy');
+}
+
+async function selectMode(mode) {
+  try {
+    await api('/api/mode?value=' + encodeURIComponent(mode));
+    setModeUI(mode);
+    await refreshAll();
+  } catch (error) {
+    alert(error.message);
+  }
+}
+
+async function startAssessment() {
+  const duration = Math.max(1, Math.min(3600, Number(el('assessmentDuration').value) || 60));
+  try {
+    await api('/api/assessment/start?duration=' + duration);
+    setModeUI('assessment');
+    await refreshAll();
+  } catch (error) { alert(error.message); }
+}
+
+async function stopAssessment() {
+  await command('/api/assessment/stop');
+}
+
+async function startTherapy() {
+  const q = new URLSearchParams({
+    duration: el('therapyDuration').value || 60,
+    open: el('openAngle').value || 0,
+    closed: el('closedAngle').value || 90,
+    moveMs: el('moveMs').value || 500,
+    holdMs: el('holdMs').value || 1000
+  });
+  try {
+    await api('/api/therapy/start?' + q.toString());
+    setModeUI('therapy');
+    await refreshAll();
+  } catch (error) { alert(error.message); }
+}
+
+async function stopTherapy() {
+  await command('/api/therapy/stop');
+}
+
+function renderFingers(fingers) {
+  el('fingerGrid').innerHTML = fingerOrder.map(name => {
+    const f = fingers[name];
+    const bent = f.bent;
+    return `<div class="finger">
+      <div class="name">${fingerLabels[name]}</div>
+      <div class="state ${bent ? 'bent':'extended'}">${bent ? 'BENT':'EXTENDED'}</div>
+      <div class="raw">ADC: ${f.raw}</div>
+      <div class="count">${f.bendCount}</div>
+      <div class="muted">Bend count this session</div>
+    </div>`;
+  }).join('');
+}
+
+function renderStatus(s) {
+  currentStatus = s;
+  el('connection').textContent = 'Connected';
+  el('connection').innerHTML = '<span class="dot on"></span> Simulation';
+  el('modeText').textContent = 'Current mode: ' + s.mode.toUpperCase();
+
+  if (s.mode === 'assessment' || s.assessmentActive) setModeUI('assessment');
+  else if (s.mode === 'therapy' || s.therapyActive) setModeUI('therapy');
+  else setModeUI(selectedMode === 'therapy' ? 'therapy' : 'assessment');
+
+  renderFingers(s.fingers);
+  el('assessmentRemaining').textContent = s.assessmentRemainingSeconds + ' s';
+  el('therapyRemaining').textContent = s.therapyRemainingSeconds + ' s';
+  el('therapyCycles').textContent = s.therapyCycles;
+  el('activeFingerCount').textContent =
+    fingerOrder.filter(n => s.fingers[n].bendCount > 0).length + ' / 5';
+
+  el('startAssessment').disabled = s.assessmentActive || s.therapyActive;
+  el('stopAssessment').disabled = !s.assessmentActive;
+  el('startTherapy').disabled = s.therapyActive || s.assessmentActive;
+  el('stopTherapy').disabled = !s.therapyActive;
+}
+
+async function loadStatus() {
+  try {
+    const s = await api('/api/status');
+    renderStatus(s);
+  } catch (error) {
+    el('connection').textContent = 'Disconnected';
+    el('connection').innerHTML = '<span class="dot"></span> Disconnected';
+  }
+}
+
+async function loadHistory() {
+  try {
+    const data = await api('/api/history');
+    const body = el('historyBody');
+
+    if (!data.sessions.length) {
+      body.innerHTML = '<tr><td colspan="8">No sessions yet.</td></tr>';
+      return;
+    }
+
+    body.innerHTML = data.sessions.slice().reverse().map(s => `
+      <tr data-id="${s.sessionId}" onclick="showSession(${s.sessionId})">
+        <td>#${s.sessionId}</td>
+        <td>${s.elapsedSeconds} s</td>
+        <td>${s.activeFingerCount} / 5</td>
+        ${fingerOrder.map(n => `<td>${s.fingers[n].bends}</td>`).join('')}
+      </tr>
+    `).join('');
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+async function showSession(id) {
+  try {
+    const s = await api('/api/session?id=' + id);
+    el('detailTitle').textContent = 'Session #' + s.sessionId +
+      ' · ' + s.elapsedSeconds + ' seconds · ' + s.activeFingerCount + ' active fingers';
+
+    el('detailBody').innerHTML = fingerOrder.map(n => {
+      const f = s.fingers[n];
+      return `<tr><td>${fingerLabels[n]}</td><td>${f.bends}</td>
+        <td>${f.finalBent ? 'Bent':'Extended'}</td></tr>`;
+    }).join('');
+
+    el('sessionDetail').classList.remove('hidden');
+  } catch (error) { alert(error.message); }
+}
+
+async function refreshAll() {
+  await loadStatus();
+  await loadHistory();
+}
+
+refreshAll();
+setInterval(loadStatus, 500);
+setInterval(loadHistory, 5000);
+</script>
+</body>
+</html>

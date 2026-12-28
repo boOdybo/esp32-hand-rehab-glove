@@ -9,3 +9,7 @@ Open Hand_Rehab_ESP32/Hand_Rehab_ESP32.ino in Arduino IDE with the ESP32 Arduino
 This is a non-certified prototype, not a medical device or treatment recommendation. Do not use it on a person without independent safety verification and professional supervision. Test sensors and actuator motion on a bench fixture first, with mechanical movement limited and an independent means to remove power. No personal test/session data or patient media are included.
 
 This code is based on the newer local sketch dated 4 December 2026, with access-point credentials replaced. Compiled successfully with Arduino CLI for the classic ESP32 Dev Module (Arduino-ESP32 core 3.3.8). Not hardware-tested or flashed in this preparation pass.
+
+## Interactive simulation
+
+Open docs/index.html in a modern browser for a standalone demonstration with fabricated sample readings. The demo replaces device API calls with a local mock and blocks network connections via browser Content Security Policy. Controls change simulation state only and cannot operate hardware; no session data is collected or transmitted. JavaScript parsing and simulated routes were tested using Node.js. GitHub Pages deployment is separate.
